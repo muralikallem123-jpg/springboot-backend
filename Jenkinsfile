@@ -10,6 +10,7 @@ pipeline {
     environment {
         // DockerHub
         DOCKERHUB_REPO = 'muralikallem/front-backend'
+        DOCKERHUB_CREDENTIAL_ID = 'dockerhub-credentials'
 
         // AWS ECR
         AWS_REGION = 'ap-south-1'
@@ -32,12 +33,15 @@ pipeline {
         // 1. SonarQube Code Analysis
         stage('SonarQube Code Analysis') {
             steps {
-                withSonarQubeEnv("${SONAR_SERVER_NAME}") {
-                    sh '''
-                        mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
-                            -Dsonar.projectName=${SONAR_PROJECT_KEY}
-                    '''
+                dir('springboot-backend') {
+                    withSonarQubeEnv("${SONAR_SERVER_NAME}") {
+                        sh '''
+                            mvn clean verify \
+                                org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                                -Dsonar.projectName=${SONAR_PROJECT_KEY}
+                        '''
+                    }
                 }
             }
         }
@@ -54,12 +58,14 @@ pipeline {
         // 3. Docker Image Build
         stage('Docker Image Build') {
             steps {
-                sh '''
-                    docker build --pull \
-                        -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
-                        -f Dockerfile_multi_stage \
-                        .
-                '''
+                dir('springboot-backend') {
+                    sh '''
+                        docker build --pull \
+                            -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                            -f Dockerfile_multi_stage \
+                            .
+                    '''
+                }
             }
         }
 
@@ -77,13 +83,23 @@ pipeline {
         }
         */
 
-        // 5. DockerHub Login Check
-        stage('DockerHub Login Check') {
+        // 5. DockerHub Login
+        stage('DockerHub Login') {
             steps {
-                sh '''
-                    echo "Using existing DockerHub authentication"
-                    docker info > /dev/null
-                '''
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${DOCKERHUB_CREDENTIAL_ID}",
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        echo "$DOCKER_PASS" | docker login \
+                            --username "$DOCKER_USER" \
+                            --password-stdin
+                    '''
+                }
             }
         }
 
