@@ -30,14 +30,59 @@ pipeline {
 
     stages {
 
-        // 1. SonarQube Code Analysis
+        // 1. Git Checkout
+        stage('Git Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        // 2. Verify Project Structure
+        stage('Verify Project Structure') {
+            steps {
+                sh '''
+                    echo "Current Workspace:"
+                    pwd
+
+                    echo "Workspace Files:"
+                    ls -la
+
+                    echo "Finding pom.xml:"
+                    find . -type f -name pom.xml
+
+                    echo "Finding Dockerfiles:"
+                    find . -type f -name 'Dockerfile*'
+                '''
+            }
+        }
+
+        // 3. Maven Build
+        stage('Maven Build') {
+            steps {
+                dir('springboot-backend') {
+                    sh '''
+                        echo "Starting Maven Build..."
+
+                        if [ ! -f pom.xml ]; then
+                            echo "ERROR: pom.xml not found!"
+                            echo "Current directory:"
+                            pwd
+                            exit 1
+                        fi
+
+                        mvn clean package
+                    '''
+                }
+            }
+        }
+
+        // 4. SonarQube Code Analysis
         stage('SonarQube Code Analysis') {
             steps {
                 dir('springboot-backend') {
                     withSonarQubeEnv("${SONAR_SERVER_NAME}") {
                         sh '''
-                            mvn clean verify \
-                                org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                            mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
                                 -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
                                 -Dsonar.projectName=${SONAR_PROJECT_KEY}
                         '''
@@ -46,7 +91,7 @@ pipeline {
             }
         }
 
-        // 2. SonarQube Quality Gate
+        // 5. SonarQube Quality Gate
         stage('SonarQube Quality Gate') {
             steps {
                 timeout(time: 5, unit: 'MINUTES') {
@@ -55,7 +100,7 @@ pipeline {
             }
         }
 
-        // 3. Docker Image Build
+        // 6. Docker Image Build
         stage('Docker Image Build') {
             steps {
                 dir('springboot-backend') {
@@ -70,7 +115,7 @@ pipeline {
         }
 
         /*
-        // 4. Trivy Docker Image Scan
+        // 7. Trivy Docker Image Scan
         stage('Trivy Docker Image Scan') {
             steps {
                 sh '''
@@ -83,7 +128,7 @@ pipeline {
         }
         */
 
-        // 5. DockerHub Login
+        // 8. DockerHub Login
         stage('DockerHub Login') {
             steps {
                 withCredentials([
@@ -95,6 +140,7 @@ pipeline {
                 ]) {
                     sh '''
                         set +x
+
                         echo "$DOCKER_PASS" | docker login \
                             --username "$DOCKER_USER" \
                             --password-stdin
@@ -103,7 +149,7 @@ pipeline {
             }
         }
 
-        // 6. DockerHub Tagging
+        // 9. DockerHub Tagging
         stage('DockerHub Tagging') {
             steps {
                 sh '''
@@ -114,7 +160,7 @@ pipeline {
             }
         }
 
-        // 7. Push Image to DockerHub
+        // 10. Push Image to DockerHub
         stage('Push Image to DockerHub') {
             steps {
                 sh '''
@@ -125,7 +171,7 @@ pipeline {
         }
 
         /*
-        // 8. AWS ECR Login
+        // 11. AWS ECR Login
         stage('AWS ECR Login') {
             steps {
                 sh '''
@@ -138,7 +184,7 @@ pipeline {
             }
         }
 
-        // 9. ECR Image Tagging
+        // 12. ECR Image Tagging
         stage('ECR Image Tagging') {
             steps {
                 sh '''
@@ -149,7 +195,7 @@ pipeline {
             }
         }
 
-        // 10. Push Image to AWS ECR
+        // 13. Push Image to AWS ECR
         stage('Push Image to ECR') {
             steps {
                 sh '''
