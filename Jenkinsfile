@@ -5,25 +5,23 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '10'))
         timestamps()
         disableConcurrentBuilds()
+        skipDefaultCheckout(true)
     }
 
     environment {
-        // DockerHub
+        // DockerHub Configuration
         DOCKERHUB_REPO = 'muralikallem/front-backend'
         DOCKERHUB_CREDENTIAL_ID = 'dockerhub-credentials'
 
-        // AWS ECR
+        // AWS Configuration
         AWS_REGION = 'ap-south-1'
         AWS_ACCOUNT_ID = '600138214497'
 
-        // ECR_REPO = 'devops25/backend-java'
-        // ECR_REGISTRY = '600138214497.dkr.ecr.ap-south-1.amazonaws.com'
-
-        // Docker Image
+        // Docker Image Configuration
         DOCKER_IMAGE = 'java-spring'
         IMAGE_TAG = "v${BUILD_NUMBER}"
 
-        // SonarQube
+        // SonarQube Configuration
         SONAR_PROJECT_KEY = 'springboot-backend'
         SONAR_SERVER_NAME = 'SonarQube'
     }
@@ -44,14 +42,23 @@ pipeline {
                     echo "Current Workspace:"
                     pwd
 
-                    echo "Workspace Files:"
+                    echo "Listing Project Files:"
                     ls -la
 
-                    echo "Finding pom.xml:"
-                    find . -type f -name pom.xml
+                    echo "Checking pom.xml:"
+                    test -f pom.xml || {
+                        echo "ERROR: pom.xml not found!"
+                        find . -name pom.xml
+                        exit 1
+                    }
 
-                    echo "Finding Dockerfiles:"
-                    find . -type f -name 'Dockerfile*'
+                    echo "Checking Dockerfile:"
+                    test -f Dockerfile_multi_stage || {
+                        echo "ERROR: Dockerfile_multi_stage not found!"
+                        exit 1
+                    }
+
+                    echo "Project structure verified successfully!"
                 '''
             }
         }
@@ -59,34 +66,29 @@ pipeline {
         // 3. Maven Build
         stage('Maven Build') {
             steps {
-                dir('springboot-backend') {
-                    sh '''
-                        echo "Starting Maven Build..."
+                sh '''
+                    echo "Starting Maven Build..."
 
-                        if [ ! -f pom.xml ]; then
-                            echo "ERROR: pom.xml not found!"
-                            echo "Current directory:"
-                            pwd
-                            exit 1
-                        fi
+                    mvn clean package
 
-                        mvn clean package
-                    '''
-                }
+                    echo "Maven Build Completed!"
+                '''
             }
         }
 
         // 4. SonarQube Code Analysis
         stage('SonarQube Code Analysis') {
             steps {
-                dir('springboot-backend') {
-                    withSonarQubeEnv("${SONAR_SERVER_NAME}") {
-                        sh '''
-                            mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
-                                -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
-                                -Dsonar.projectName=${SONAR_PROJECT_KEY}
-                        '''
-                    }
+                withSonarQubeEnv("${SONAR_SERVER_NAME}") {
+                    sh '''
+                        echo "Starting SonarQube Analysis..."
+
+                        mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                            -Dsonar.projectName=${SONAR_PROJECT_KEY}
+
+                        echo "SonarQube Analysis Completed!"
+                    '''
                 }
             }
         }
@@ -103,14 +105,16 @@ pipeline {
         // 6. Docker Image Build
         stage('Docker Image Build') {
             steps {
-                dir('springboot-backend') {
-                    sh '''
-                        docker build --pull \
-                            -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
-                            -f Dockerfile_multi_stage \
-                            .
-                    '''
-                }
+                sh '''
+                    echo "Building Docker Image..."
+
+                    docker build --pull \
+                        -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                        -f Dockerfile_multi_stage \
+                        .
+
+                    echo "Docker Image Built Successfully!"
+                '''
             }
         }
 
@@ -144,18 +148,24 @@ pipeline {
                         echo "$DOCKER_PASS" | docker login \
                             --username "$DOCKER_USER" \
                             --password-stdin
+
+                        echo "DockerHub Login Successful!"
                     '''
                 }
             }
         }
 
-        // 9. DockerHub Tagging
+        // 9. DockerHub Image Tagging
         stage('DockerHub Tagging') {
             steps {
                 sh '''
+                    echo "Tagging Docker Image..."
+
                     docker tag \
                         ${DOCKER_IMAGE}:${IMAGE_TAG} \
                         ${DOCKERHUB_REPO}:spring-${IMAGE_TAG}
+
+                    echo "Docker Image Tagged Successfully!"
                 '''
             }
         }
@@ -164,8 +174,12 @@ pipeline {
         stage('Push Image to DockerHub') {
             steps {
                 sh '''
+                    echo "Pushing Image to DockerHub..."
+
                     docker push \
                         ${DOCKERHUB_REPO}:spring-${IMAGE_TAG}
+
+                    echo "Docker Image Pushed Successfully!"
                 '''
             }
         }
@@ -179,7 +193,8 @@ pipeline {
                         --region ${AWS_REGION} | \
                     docker login \
                         --username AWS \
-                        --password-stdin ${ECR_REGISTRY}
+                        --password-stdin \
+                        ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
                 '''
             }
         }
@@ -190,7 +205,7 @@ pipeline {
                 sh '''
                     docker tag \
                         ${DOCKER_IMAGE}:${IMAGE_TAG} \
-                        ${ECR_REGISTRY}/${ECR_REPO}:spring-${IMAGE_TAG}
+                        ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/devops25/backend-java:spring-${IMAGE_TAG}
                 '''
             }
         }
@@ -200,7 +215,7 @@ pipeline {
             steps {
                 sh '''
                     docker push \
-                        ${ECR_REGISTRY}/${ECR_REPO}:spring-${IMAGE_TAG}
+                        ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/devops25/backend-java:spring-${IMAGE_TAG}
                 '''
             }
         }
